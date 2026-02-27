@@ -19,7 +19,10 @@ task exportPublicSources {
     def inputDir = file('src/main/java')
     def outputDir = file('build/generated/public_sources')
 
-    inputs.dir(inputDir)
+    if (inputDir.exists()) {
+        inputs.dir(inputDir)
+    }
+
     outputs.dir(outputDir)
 
     doLast {
@@ -452,4 +455,3 @@ SonatypeRuntimeData sonatypeRuntimeData() {
 
     return value
 }
-
