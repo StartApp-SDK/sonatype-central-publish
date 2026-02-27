@@ -1,3 +1,10 @@
+/*
+ * Gradle script for publishing an Android library to Maven Central
+ * via the Sonatype Central Publishing Portal (central.sonatype.com).
+ *
+ * Source: https://github.com/StartApp-SDK/sonatype-central-publish
+ */
+
 //file:noinspection ConfigurationAvoidance
 apply plugin: 'maven-publish'
 apply plugin: 'signing'
