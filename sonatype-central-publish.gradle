@@ -49,17 +49,44 @@ task javadoc(type: Javadoc, dependsOn: exportPublicSources) {
 
     source = exportPublicSources.outputs
 
-    // TODO find a better way to resolve this path
-    classpath += project.files("${android.getSdkDirectory()}/platforms/android-${android.compileSdk}/android.jar")
+    // AGP 9: android.getSdkDirectory() was removed; the platform android.jar is
+    // exposed via the SDK components' boot classpath
+    classpath += project.files(androidComponents.sdkComponents.bootClasspath)
 
-    android.libraryVariants.all { variant ->
-        if (variant.name == 'release') {
-            owner.classpath += variant.javaCompileProvider.get().classpath
-        }
-    }
+    // AGP 9: the android.libraryVariants API was removed; resolve dependency
+    // symbols for javadoc via the release compile classpath, looked up lazily
+    // because the configuration is created after this script is applied.
+    // The configuration itself exposes several equally-compatible variants
+    // (android-classes-jar, jar, r-class-jar, ...), so an explicit artifactType
+    // request is needed to avoid a variant ambiguity error; 'android-classes-jar'
+    // is what AGP's own compile task resolves to for both project and external deps.
+    classpath += project.files(provider {
+        def config = configurations.findByName('releaseCompileClasspath')
+
+        config == null ? project.files() : config.incoming.artifactView {
+            attributes {
+                attribute(Attribute.of('artifactType', String), 'android-classes-jar')
+            }
+            lenient(true)
+        }.files
+    })
 
     // TODO find a better way to resolve this path
     classpath += files('build/intermediates/javac/release/compileReleaseJavaWithJavac/classes')
+
+    // AGP 9 built-in Kotlin: classes compiled from .kt sources are emitted by
+    // the built-in kotlinc task and are absent from releaseCompileClasspath, so
+    // javadoc can't resolve imports of Kotlin types (e.g. VideoDownloader).
+    // Depend on that task and add its output to the classpath; resolved lazily
+    // because the task is created after this script is applied.
+    dependsOn(tasks.matching {
+        it.name == 'compileReleaseKotlin'
+    })
+
+    classpath += project.files(provider {
+        def kotlinCompile = tasks.findByName('compileReleaseKotlin')
+        kotlinCompile != null ? kotlinCompile.outputs.files : project.files()
+    })
 
     doLast {
         if (destinationDir.listFiles().length < 1) {
@@ -83,10 +110,8 @@ task javadocJar(type: Jar, dependsOn: javadoc) {
     }
 }
 
-artifacts {
-    archives sourcesJar
-    archives javadocJar
-}
+// NOTE the sources/javadoc jars are attached directly to the MavenPublication
+// below; the legacy 'archives' configuration is deprecated (removed in Gradle 10)
 
 group = "$groupId"
 version = "$versionName"
@@ -118,16 +143,15 @@ afterEvaluate {
     publishing {
         publications {
             release(MavenPublication) {
-                groupId "$groupId"
-                artifactId "$artifactName"
-                version "$versionName"
+                groupId = "$groupId"
+                artifactId = "$artifactName"
+                version = "$versionName"
 
                 if (project.plugins.findPlugin("com.android.library")) {
                     from components.release
                 } else {
                     // for pure-Java projects
-                    // noinspection GrDeprecatedAPIUsage
-                    artifact("$buildDir/libs/${project.getName()}-${version}.jar")
+                    artifact(layout.buildDirectory.file("libs/${project.name}-${version}.jar"))
                 }
 
                 artifact sourcesJar
@@ -185,8 +209,8 @@ afterEvaluate {
                         : 'https://ossrh-staging-api.central.sonatype.com/service/local/staging/deploy/maven2/'
 
                 credentials {
-                    username ossrhUsername
-                    password ossrhPassword
+                    username = ossrhUsername
+                    password = ossrhPassword
                 }
             }
         }
