@@ -202,8 +202,21 @@ afterEvaluate {
     }
 }
 
+// A publication is signed only when it goes to the repository 'sonatype', which requires the signatures; a publication
+// to mavenLocal (a check of the release build before a release) is not signed and needs no signing key
+def publishesToSonatype = {
+    gradle.taskGraph.allTasks.any { it.name.endsWith('ToSonatypeRepository') }
+}
+
 signing {
+    required { publishesToSonatype() }
     sign publishing.publications
+}
+
+// setOnlyIf replaces the predicate of the plugin, which reads the signatory and fails on an empty
+// signing.secretKeyRingFile even when the signature is not required
+tasks.withType(Sign).configureEach {
+    setOnlyIf('the publication goes to the repository sonatype') { publishesToSonatype() }
 }
 
 // MavenCentral repository doesn't accept signed Gradle Module Metadata for a SNAPSHOT
